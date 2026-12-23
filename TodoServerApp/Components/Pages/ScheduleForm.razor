@@ -1,0 +1,87 @@
+@page "/schedule/create"
+@page "/schedule/edit/{Id:int}"
+@rendermode InteractiveServer
+@using TodoServerApp.Data
+@inject ScheduleService ScheduleService
+@inject NavigationManager Navigation
+
+<h3>@(Id == 0 ? "Новое событие" : "Редактирование события")</h3>
+
+<EditForm Model="model" OnValidSubmit="HandleSubmit" FormName="EventForm">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" />
+
+    <div class="mb-3">
+        <label class="form-label">Название события</label>
+        <InputText class="form-control" @bind-Value="model.Title" placeholder="Например: Лекция по ООП" />
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Дата</label>
+            <InputDate class="form-control" @bind-Value="model.Date" />
+        </div>
+
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Временной слот</label>
+            <InputSelect class="form-select" @bind-Value="model.TimeSlotId">
+                @foreach (var slot in timeSlots)
+                {
+                    <option value="@slot.Id">@slot.ToString()</option>
+                }
+            </InputSelect>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Место / Аудитория</label>
+            <InputText class="form-control" @bind-Value="model.Location" placeholder="Ауд. 304 / Онлайн" />
+        </div>
+
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Категория</label>
+            <InputSelect class="form-select" @bind-Value="model.Category">
+                <option value="Учёба">Учёба</option>
+                <option value="Работа">Работа</option>
+                <option value="Личное">Личное</option>
+            </InputSelect>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Описание</label>
+        <InputTextArea class="form-control" @bind-Value="model.Description" rows="3" />
+    </div>
+
+    <button type="submit" class="btn btn-success">Сохранить</button>
+    <a href="/schedule" class="btn btn-secondary ms-2">Отмена</a>
+</EditForm>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private ScheduleEvent model = new();
+    private List<TimeSlot> timeSlots = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        timeSlots = await ScheduleService.GetTimeSlotsAsync();
+
+        if (Id > 0)
+        {
+            var existing = await ScheduleService.GetEventByIdAsync(Id);
+            if (existing != null) model = existing;
+        }
+        else if (timeSlots.Any())
+        {
+            model.TimeSlotId = timeSlots.First().Id;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        await ScheduleService.SaveEventAsync(model);
+        Navigation.NavigateTo("/schedule");
+    }
+}

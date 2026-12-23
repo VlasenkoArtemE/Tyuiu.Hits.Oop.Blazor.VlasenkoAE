@@ -1,0 +1,136 @@
+@page "/schedule"
+@rendermode InteractiveServer
+@using System.Text.Json
+@using System.Text
+@using TodoServerApp.Data
+@inject ScheduleService ScheduleService
+
+<PageTitle>Онлайн-расписание</PageTitle>
+
+<h3>Онлайн-расписание</h3>
+
+<div class="card p-3 mb-3 bg-light">
+    <div class="row g-2 align-items-center">
+        <div class="col-auto">
+            <a href="/schedule/create" class="btn btn-primary">+ Добавить событие</a>
+        </div>
+        <div class="col-auto">
+            <input type="date" class="form-control" @bind="filterDate" />
+        </div>
+        <div class="col-auto">
+            <button class="btn btn-outline-secondary" @onclick="() => filterDate = null">Все даты</button>
+        </div>
+        <div class="col-auto ms-auto">
+            <a class="btn btn-success" href="@GetExportDataUri()" download="schedule.json">Экспорт (JSON)</a>
+        </div>
+        <div class="col-auto">
+            <label class="btn btn-outline-primary mb-0">
+                Импорт (JSON)
+                <InputFile OnChange="HandleImport" accept=".json" hidden />
+            </label>
+        </div>
+    </div>
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert alert-info mt-2 mb-0 py-1">@statusMessage</div>
+    }
+</div>
+
+@if (events == null)
+{
+    <p><em>Загрузка расписания...</em></p>
+}
+else if (!FilteredEvents.Any())
+{
+    <div class="alert alert-warning">Событий на выбранную дату нет.</div>
+}
+else
+{
+    <table class="table table-hover align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>Дата</th>
+                <th>Временной слот</th>
+                <th>Событие</th>
+                <th>Место</th>
+                <th>Категория</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in FilteredEvents)
+            {
+                <tr>
+                    <td>@item.Date.ToString("dd.MM.yyyy")</td>
+                    <td>
+                        <strong>@item.TimeSlot?.Name</strong><br />
+                        <small class="text-muted">
+                            @item.TimeSlot?.StartTime.ToString(@"hh\:mm") – @item.TimeSlot?.EndTime.ToString(@"hh\:mm")
+                        </small>
+                    </td>
+                    <td>
+                        <strong>@item.Title</strong>
+                        @if (!string.IsNullOrWhiteSpace(item.Description))
+                        {
+                            <div class="small text-muted">@item.Description</div>
+                        }
+                    </td>
+                    <td>@(item.Location ?? "—")</td>
+                    <td><span class="badge bg-info text-dark">@item.Category</span></td>
+                    <td>
+                        <a href="/schedule/edit/@item.Id" class="btn btn-sm btn-warning">Изменить</a>
+                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteEvent(item.Id)">Удалить</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ScheduleEvent>? events;
+    private DateTime? filterDate;
+    private string? statusMessage;
+
+    private IEnumerable<ScheduleEvent> FilteredEvents =>
+        events == null ? Enumerable.Empty<ScheduleEvent>() :
+        filterDate.HasValue ? events.Where(e => e.Date.Date == filterDate.Value.Date) : events;
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task LoadData() => events = await ScheduleService.GetEventsAsync();
+
+    private async Task DeleteEvent(int id)
+    {
+        await ScheduleService.DeleteEventAsync(id);
+        statusMessage = "Событие удалено.";
+        await LoadData();
+    }
+
+    private string GetExportDataUri()
+    {
+        if (events == null || !events.Any()) return "#";
+        var exportList = events.Select(e => new { e.Title, e.Description, e.Location, e.Date, e.TimeSlotId, e.Category });
+        var json = JsonSerializer.Serialize(exportList, new JsonSerializerOptions { WriteIndented = true });
+        return $"data:application/json;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(json))}";
+    }
+
+    private async Task HandleImport(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 1024 * 1024);
+            var imported = await JsonSerializer.DeserializeAsync<List<ScheduleEvent>>(stream);
+            if (imported != null && imported.Any())
+            {
+                await ScheduleService.ImportEventsAsync(imported);
+                await LoadData();
+                statusMessage = $"Успешно импортировано событий: {imported.Count}";
+            }
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Ошибка импорта: {ex.Message}";
+        }
+    }
+}
